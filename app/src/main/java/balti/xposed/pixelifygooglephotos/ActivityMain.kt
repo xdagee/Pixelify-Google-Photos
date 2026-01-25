@@ -59,6 +59,7 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
      */
     private val pref by lazy {
         try {
+            @Suppress("DEPRECATION")
             getSharedPreferences(SHARED_PREF_FILE_NAME, MODE_WORLD_READABLE)
         } catch (_: Exception){
             null

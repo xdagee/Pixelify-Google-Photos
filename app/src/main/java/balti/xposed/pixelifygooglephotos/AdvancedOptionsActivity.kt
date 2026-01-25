@@ -14,6 +14,7 @@ import balti.xposed.pixelifygooglephotos.Constants.SHARED_PREF_FILE_NAME
 class AdvancedOptionsActivity: AppCompatActivity(R.layout.advanced_options_activity) {
 
     private val pref by lazy {
+        @Suppress("DEPRECATION")
         getSharedPreferences(SHARED_PREF_FILE_NAME, MODE_WORLD_READABLE)
     }
 
