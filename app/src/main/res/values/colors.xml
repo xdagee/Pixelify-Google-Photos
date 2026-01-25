@@ -1,5 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- M3 Seed Colors -->
+    <color name="seed">#6442D6</color>
+
+    <!-- M3 Primary Colors -->
+    <color name="md_theme_light_primary">#6442D6</color>
+    <color name="md_theme_light_onPrimary">#FFFFFF</color>
+    <color name="md_theme_light_primaryContainer">#E8DDFF</color>
+    <color name="md_theme_light_onPrimaryContainer">#1F0060</color>
+
+    <!-- M3 Secondary Colors -->
+    <color name="md_theme_light_secondary">#605B71</color>
+    <color name="md_theme_light_onSecondary">#FFFFFF</color>
+    <color name="md_theme_light_secondaryContainer">#E6DFF9</color>
+    <color name="md_theme_light_onSecondaryContainer">#1C192B</color>
+
+    <!-- M3 Tertiary Colors -->
+    <color name="md_theme_light_tertiary">#7C5263</color>
+    <color name="md_theme_light_onTertiary">#FFFFFF</color>
+    <color name="md_theme_light_tertiaryContainer">#FFD9E6</color>
+    <color name="md_theme_light_onTertiaryContainer">#301120</color>
+
+    <!-- M3 Error Colors -->
+    <color name="md_theme_light_error">#BA1A1A</color>
+    <color name="md_theme_light_onError">#FFFFFF</color>
+    <color name="md_theme_light_errorContainer">#FFDAD6</color>
+    <color name="md_theme_light_onErrorContainer">#410002</color>
+
+    <!-- M3 Surface Colors -->
+    <color name="md_theme_light_background">#FFFBFF</color>
+    <color name="md_theme_light_onBackground">#1C1B1E</color>
+    <color name="md_theme_light_surface">#FFFBFF</color>
+    <color name="md_theme_light_onSurface">#1C1B1E</color>
+    <color name="md_theme_light_surfaceVariant">#E7E0EB</color>
+    <color name="md_theme_light_onSurfaceVariant">#49454E</color>
+    <color name="md_theme_light_outline">#7A757F</color>
+    <color name="md_theme_light_outlineVariant">#CBC4CF</color>
+    <color name="md_theme_light_inverseSurface">#313033</color>
+    <color name="md_theme_light_inverseOnSurface">#F4EFF4</color>
+    <color name="md_theme_light_inversePrimary">#CFBDFF</color>
+    <color name="md_theme_light_surfaceTint">#6442D6</color>
+
+    <!-- M3 Dark Theme Colors -->
+    <color name="md_theme_dark_primary">#CFBDFF</color>
+    <color name="md_theme_dark_onPrimary">#3600A5</color>
+    <color name="md_theme_dark_primaryContainer">#4C21BD</color>
+    <color name="md_theme_dark_onPrimaryContainer">#E8DDFF</color>
+
+    <color name="md_theme_dark_secondary">#C9C3DC</color>
+    <color name="md_theme_dark_onSecondary">#312E41</color>
+    <color name="md_theme_dark_secondaryContainer">#484459</color>
+    <color name="md_theme_dark_onSecondaryContainer">#E6DFF9</color>
+
+    <color name="md_theme_dark_tertiary">#EDB8CB</color>
+    <color name="md_theme_dark_onTertiary">#482535</color>
+    <color name="md_theme_dark_tertiaryContainer">#623B4B</color>
+    <color name="md_theme_dark_onTertiaryContainer">#FFD9E6</color>
+
+    <color name="md_theme_dark_error">#FFB4AB</color>
+    <color name="md_theme_dark_onError">#690005</color>
+    <color name="md_theme_dark_errorContainer">#93000A</color>
+    <color name="md_theme_dark_onErrorContainer">#FFDAD6</color>
+
+    <color name="md_theme_dark_background">#1C1B1E</color>
+    <color name="md_theme_dark_onBackground">#E6E1E6</color>
+    <color name="md_theme_dark_surface">#1C1B1E</color>
+    <color name="md_theme_dark_onSurface">#E6E1E6</color>
+    <color name="md_theme_dark_surfaceVariant">#49454E</color>
+    <color name="md_theme_dark_onSurfaceVariant">#CBC4CF</color>
+    <color name="md_theme_dark_outline">#948F99</color>
+    <color name="md_theme_dark_outlineVariant">#49454E</color>
+    <color name="md_theme_dark_inverseSurface">#E6E1E6</color>
+    <color name="md_theme_dark_inverseOnSurface">#313033</color>
+    <color name="md_theme_dark_inversePrimary">#6442D6</color>
+    <color name="md_theme_dark_surfaceTint">#CFBDFF</color>
+
+    <!-- Legacy color aliases for backward compatibility -->
+    <color name="red">@color/md_theme_light_error</color>
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
     <color name="purple_700">#FF3700B3</color>
@@ -7,6 +84,4 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-
-    <color name="red">#C62828</color>
 </resources>

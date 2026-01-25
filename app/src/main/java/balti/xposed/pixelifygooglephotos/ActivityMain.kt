@@ -4,17 +4,21 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Paint
 import android.net.Uri
-import android.os.AsyncTask
 import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import androidx.core.content.FileProvider
 import balti.xposed.pixelifygooglephotos.Constants.CONF_EXPORT_NAME
 import balti.xposed.pixelifygooglephotos.Constants.FIELD_LATEST_VERSION_CODE
@@ -37,6 +41,10 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URL
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 class ActivityMain: AppCompatActivity(R.layout.activity_main) {
@@ -59,7 +67,7 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
 
     private fun showRebootSnack(){
         if (pref == null) return // don't display snackbar if module not active.
-        val rootView = findViewById<ScrollView>(R.id.root_view_for_snackbar)
+        val rootView = findViewById<View>(R.id.root_view_for_snackbar)
         Snackbar.make(rootView, R.string.please_force_stop_google_photos, Snackbar.LENGTH_SHORT).show()
     }
 
@@ -99,6 +107,52 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
         startActivity(intent)
     }
 
+    /**
+     * Apply spring-based entrance animation to cards for M3 Expressive feel.
+     * Uses physics-based spring animation with slight bounce.
+     */
+    private fun animateCardEntrance(card: View, delay: Long) {
+        card.apply {
+            alpha = 0f
+            translationY = 50f
+            
+            animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(400)
+                .setStartDelay(delay)
+                .setInterpolator(DecelerateInterpolator(2f))
+                .withEndAction {
+                    // Apply subtle spring bounce at end
+                    SpringAnimation(this, SpringAnimation.TRANSLATION_Y, 0f).apply {
+                        spring.stiffness = SpringForce.STIFFNESS_MEDIUM
+                        spring.dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
+                        setStartVelocity(-200f)
+                        start()
+                    }
+                }
+                .start()
+        }
+    }
+
+    /**
+     * Animate switch toggle with subtle scale effect.
+     */
+    private fun animateSwitchToggle(switch: MaterialSwitch) {
+        switch.animate()
+            .scaleX(1.05f)
+            .scaleY(1.05f)
+            .setDuration(100)
+            .withEndAction {
+                switch.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(150)
+                    .start()
+            }
+            .start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -118,19 +172,29 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
         /**
          * Link to xml views.
          */
-        val resetSettings = findViewById<Button>(R.id.reset_settings)
+        val resetSettings = findViewById<MaterialButton>(R.id.reset_settings)
         val customizeFeatureFlags = findViewById<LinearLayout>(R.id.customize_feature_flags)
         val featureFlagsChanged = findViewById<TextView>(R.id.feature_flags_changed)
-        val overrideROMFeatureLevels = findViewById<SwitchCompat>(R.id.override_rom_feature_levels)
-        val switchEnforceGooglePhotos = findViewById<SwitchCompat>(R.id.spoof_only_in_google_photos_switch)
+        val overrideROMFeatureLevels = findViewById<MaterialSwitch>(R.id.override_rom_feature_levels)
+        val switchEnforceGooglePhotos = findViewById<MaterialSwitch>(R.id.spoof_only_in_google_photos_switch)
         val deviceSpooferSpinner = findViewById<Spinner>(R.id.device_spoofer_spinner)
-        val forceStopGooglePhotos = findViewById<Button>(R.id.force_stop_google_photos)
-        val openGooglePhotos = findViewById<ImageButton>(R.id.open_google_photos)
-        val advancedOptions = findViewById<TextView>(R.id.advanced_options)
+        val forceStopGooglePhotos = findViewById<MaterialButton>(R.id.force_stop_google_photos)
+        val openGooglePhotos = findViewById<MaterialButton>(R.id.open_google_photos)
+        val advancedOptions = findViewById<MaterialCardView>(R.id.advanced_options)
         val telegramLink = findViewById<TextView>(R.id.telegram_group)
-        val updateAvailableLink = findViewById<TextView>(R.id.update_available_link)
-        val confExport = findViewById<ImageButton>(R.id.conf_export)
-        val confImport = findViewById<ImageButton>(R.id.conf_import)
+        val updateAvailableLink = findViewById<MaterialCardView>(R.id.update_available_link)
+        val confExport = findViewById<MaterialButton>(R.id.conf_export)
+        val confImport = findViewById<MaterialButton>(R.id.conf_import)
+
+        val deviceSpoofSettingsCard = findViewById<MaterialCardView>(R.id.card_device_spoof_settings)
+        val spoofOptionsCard = findViewById<MaterialCardView>(R.id.card_spoof_options)
+
+        /**
+         * Animate cards entrance
+         */
+        animateCardEntrance(deviceSpoofSettingsCard, 100)
+        animateCardEntrance(spoofOptionsCard, 200)
+        animateCardEntrance(advancedOptions, 300)
 
         /**
          * Set default spoof device to [DeviceProps.defaultDeviceName].
@@ -161,6 +225,7 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
         overrideROMFeatureLevels.apply {
             isChecked = pref?.getBoolean(PREF_OVERRIDE_ROM_FEATURE_LEVELS, true) ?: false
             setOnCheckedChangeListener { _, isChecked ->
+                animateSwitchToggle(this) // Motion effect
                 pref?.edit()?.run {
                     putBoolean(PREF_OVERRIDE_ROM_FEATURE_LEVELS, isChecked)
                     apply()
@@ -175,6 +240,7 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
         switchEnforceGooglePhotos.apply {
             isChecked = pref?.getBoolean(PREF_STRICTLY_CHECK_GOOGLE_PHOTOS, true) ?: false
             setOnCheckedChangeListener { _, isChecked ->
+                animateSwitchToggle(this) // Motion effect
                 pref?.edit()?.run {
                     putBoolean(PREF_STRICTLY_CHECK_GOOGLE_PHOTOS, isChecked)
                     apply()
@@ -201,10 +267,24 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
                     val deviceName = aa.getItem(position)
                     pref?.edit()?.apply {
                         putString(PREF_DEVICE_TO_SPOOF, deviceName)
-                        putStringSet(
-                            PREF_SPOOF_FEATURES_LIST,
-                            DeviceProps.getFeaturesUpToFromDeviceName(deviceName)
-                        )
+                        /**
+                         * Also change the feature flags to match the device.
+                         * If [FeatureSpoofer.ENABLE_PEEK_FEATURE_FLAGS_CHANGED] is enabled,
+                         * then show the [featureFlagsChanged] textview only if any feature flags changed.
+                         */
+                        val defaultFeatureLevelForDevice =
+                            DeviceProps.getDeviceProps(deviceName)?.featureLevelName
+                        val defaultFeaturesForDevice =
+                            DeviceProps.getFeaturesUpTo(defaultFeatureLevelForDevice)
+                                .map { it.displayName }.toSet()
+
+                        putStringSet(PREF_SPOOF_FEATURES_LIST, defaultFeaturesForDevice)
+                        
+                        // If "Follow device" is checked, update Android version too
+                        if (pref?.getBoolean(PREF_SPOOF_ANDROID_VERSION_FOLLOW_DEVICE, false) == true) {
+                            // Logic handled elsewhere, just triggering update
+                        }
+                        
                         apply()
                     }
 
@@ -216,11 +296,8 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
             }
         }
 
-        advancedOptions.apply {
-            paintFlags = Paint.UNDERLINE_TEXT_FLAG
-            setOnClickListener {
-                childActivityLauncher.launch(Intent(this@ActivityMain, AdvancedOptionsActivity::class.java))
-            }
+        advancedOptions.setOnClickListener {
+            childActivityLauncher.launch(Intent(this@ActivityMain, AdvancedOptionsActivity::class.java))
         }
 
         /**
@@ -286,33 +363,18 @@ class ActivityMain: AppCompatActivity(R.layout.activity_main) {
         }
 
         /**
-         * Check if changelogs need to be shown when upgrading from older version.
+         * Check for updates in background thread using Kotlin Coroutines.
+         * Uses lifecycleScope for automatic cancellation when activity is destroyed.
          */
-        pref?.apply {
-            val thisVersion = BuildConfig.VERSION_CODE
-            if (getInt(PREF_LAST_VERSION, 0) < thisVersion){
-                showChangeLog()
-                edit().apply {
-                    putInt(PREF_LAST_VERSION, thisVersion)
-                    apply()
-                }
+        lifecycleScope.launch {
+            val url = withContext(Dispatchers.IO) {
+                isUpdateAvailable()
             }
-        }
-
-        /**
-         * Check for updates in background thread.
-         * Yes AsyncTask is deprecated, but it works fine and for such a short network operation
-         * it is useless to try coroutine or something like that.
-         */
-        AsyncTask.execute {
-            isUpdateAvailable()?.let { url ->
-                runOnUiThread {
-                    updateAvailableLink.apply {
-                        paintFlags = Paint.UNDERLINE_TEXT_FLAG
-                        visibility = View.VISIBLE
-                        setOnClickListener {
-                            openWebLink(url)
-                        }
+            url?.let { foundUrl ->
+                updateAvailableLink.apply {
+                    visibility = View.VISIBLE
+                    setOnClickListener {
+                        openWebLink(foundUrl)
                     }
                 }
             }

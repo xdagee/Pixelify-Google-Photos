@@ -3,7 +3,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        jcenter() // Warning: this repository is going to shut down soon
+        // Required for Xposed API - use JitPack mirror
+        maven { url 'https://jitpack.io' }
+        // Legacy: Required for de.robv.android.xposed:api artifact (read-only archive)
+        maven { url 'https://api.xposed.info/' }
     }
 }
 rootProject.name = "Pixelify Google Photos"

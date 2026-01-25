@@ -1,31 +1,37 @@
 # Pixelify-Google-Photos
 
-⚠️⚠️ This project is EOL. I have entirely stopped using Google Photos. Sorry for the inconvenience. ⚠️⚠️
+LSPosed / EdXposed module to add Google Pixel features on Google Photos for any device.
 
-LSPosed / EdXposed module to add Google Pixel features on Google Photos for any device.  
-Tested on EdXposed by [Jim Wu](https://github.com/MlgmXyysd)  
+## Supported Devices
 
-[LSPosed module repo](https://github.com/Xposed-Modules-Repo/balti.xposed.pixelifygooglephotos.git)  
-[Development repo](https://github.com/BaltiApps/Pixelify-Google-Photos.git)  
+- Pixel XL through Pixel 10 Pro Fold
+- Android 7.1.2 (Nougat) through Android 16 (Baklava)
 
-[Telegram group link](https://t.me/pixelifyGooglePhotos)  
+## Installation
 
-### Steps to use:
-1. Install Magisk, [LSPosed](https://github.com/LSPosed/LSPosed) Or [EdXposed](https://github.com/ElderDrivers/EdXposed).  
-2. Install the apk of this app (available from [Releases](https://github.com/BaltiApps/Pixelify-Google-Photos/releases) page.)  
-3. Open LSPosed / EdXposed app and enable the module. For LSPosed, Google Photos will be automatically selected.  
-4. Reboot. Enjoy. (If needed, you might need to clear data of Google Photos app).  
+1. Install Magisk, [LSPosed](https://github.com/LSPosed/LSPosed) or [EdXposed](https://github.com/ElderDrivers/EdXposed)
+2. Install the APK from the [Releases](https://github.com/BaltiApps/Pixelify-Google-Photos/releases) page
+3. Open LSPosed/EdXposed and enable the module (Google Photos is auto-selected on LSPosed)
+4. Reboot your device
+5. Clear Google Photos app data if features don't appear
 
-### How does this module work?
-It simply hooks on to `hasSystemFeature()` method under `android.app.ApplicationPackageManager` class. 
-Then when Google Photos checks the relevant features which are expected only on Pixel devices, the module passes `true`. 
-Thus Google Photos enables Pixel-Exclusive features.  
-The features being "spoofed" can be found from:  
-[Dot OS sources](https://github.com/DotOS/android_vendor_dot/blob/55f1c26bb6dbb1175d96cf538ae113618caf7d06/prebuilt/common/etc/pixel_2016_exclusive.xml)  
-[PixelFeatureDrops magisk module](https://github.com/ayush5harma/PixelFeatureDrops/tree/master/system/etc/sysconfig)  
-This module can also spoof some of the `build.prop` information like `BRAND`, `MANUFACTURER`, `MODEL`, `FINGERPRINT` of some Pixel devices.  
+## Links
 
-### Disclaimer!!
-The user takes sole responsibility for any damage that might arise due to use of this module.  
-This includes physical damage (to device), injury, data loss, and also legal matters.  
-This project was made as a learning initiative and the developer cannot be held liable in any way for the use of it.
+- [LSPosed Module Repo](https://github.com/Xposed-Modules-Repo/balti.xposed.pixelifygooglephotos)
+- [Development Repo](https://github.com/BaltiApps/Pixelify-Google-Photos)
+- [Telegram Group](https://t.me/pixelifyGooglePhotos)
+
+## How It Works
+
+The module hooks `hasSystemFeature()` in `android.app.ApplicationPackageManager`. When Google Photos checks for Pixel-specific features, the module returns `true`, enabling Pixel-exclusive functionality.
+
+Additionally, the module can spoof `build.prop` values (`BRAND`, `MANUFACTURER`, `MODEL`, `FINGERPRINT`) to match various Pixel devices.
+
+Feature flags are derived from:
+
+- [DotOS sources](https://github.com/DotOS/android_vendor_dot)
+- [PixelFeatureDrops](https://github.com/ayush5harma/PixelFeatureDrops)
+
+## Disclaimer
+
+The user takes sole responsibility for any damage arising from use of this module, including physical damage, injury, data loss, or legal matters. This project is provided for educational purposes.
