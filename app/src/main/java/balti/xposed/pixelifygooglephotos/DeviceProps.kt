@@ -1,5 +1,8 @@
 package balti.xposed.pixelifygooglephotos
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * Build values taken from:
  * Pixel 6:
@@ -133,6 +136,11 @@ object DeviceProps {
             "com.google.android.feature.PIXEL_2025_EXPERIENCE",
             "com.google.android.apps.photos.PIXEL_2025_PRELOAD",
         ),
+
+        Features("Pixel 2026 mid-year", // Pixel 10a
+            "com.google.android.feature.PIXEL_2026_MIDYEAR_EXPERIENCE",
+            "com.google.android.apps.photos.PIXEL_2026_MIDYEAR_PRELOAD",
+        ),
     )
 
     /**
@@ -209,7 +217,7 @@ object DeviceProps {
     /**
      * List of all devices and their build props and their required feature levels.
      */
-    val allDevices = listOf(
+    private val defaultDevices = listOf(
 
         DeviceEntries("None", hashMapOf(), "None", null),
 
@@ -579,7 +587,64 @@ object DeviceProps {
             "Pixel 2025",
             getAndroidVersionFromLabel("Baklava 16.0"),
         ),
+
+        // ========== Pixel 10a (2026 mid-year) ==========
+        DeviceEntries(
+            "Pixel 10a", hashMapOf(
+                Pair("BRAND", "google"),
+                Pair("MANUFACTURER", "Google"),
+                Pair("DEVICE", "rango_a"),
+                Pair("PRODUCT", "rango_a"),
+                Pair("MODEL", "Pixel 10a"),
+                Pair("FINGERPRINT", "google/rango_a/rango_a:16/BP4A.260105.004/14587043:user/release-keys"),
+            ),
+            "Pixel 2026 mid-year",
+            getAndroidVersionFromLabel("Baklava 16.0"),
+        ),
     )
+
+    private var remoteDevices = listOf<DeviceEntries>()
+
+    /**
+     * Combined list of default and remote devices.
+     */
+    val allDevices: List<DeviceEntries>
+        get() = defaultDevices + remoteDevices
+
+    /**
+     * Parse and load remote configuration from JSON string.
+     */
+    fun loadRemoteConfig(jsonString: String) {
+        try {
+            val jsonArray = JSONArray(jsonString)
+            val newDevices = ArrayList<DeviceEntries>()
+
+            for (i in 0 until jsonArray.length()) {
+                val obj = jsonArray.getJSONObject(i)
+                val deviceName = obj.getString("deviceName")
+                val props = HashMap<String, String>()
+                val propsJson = obj.getJSONObject("props")
+                propsJson.keys().forEach { key ->
+                    props.put(key, propsJson.getString(key))
+                }
+                val featureLevelName = obj.getString("featureLevelName")
+                
+                val androidVersionJson = obj.optJSONObject("androidVersion")
+                val androidVersion = if (androidVersionJson != null) {
+                    AndroidVersion(
+                        androidVersionJson.getString("label"),
+                        androidVersionJson.getString("release"),
+                        androidVersionJson.getInt("sdk")
+                    )
+                } else null
+
+                newDevices.add(DeviceEntries(deviceName, props, featureLevelName, androidVersion))
+            }
+            remoteDevices = newDevices
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 
     /**
      * Get instance of [DeviceEntries] from a supplied [deviceName].
@@ -599,11 +664,11 @@ object DeviceProps {
     /**
      * Default name of device to spoof.
      */
-    val defaultDeviceName = "Pixel 10 Pro"
+    val defaultDeviceName = "Pixel 10a"
 
     /**
      * Default feature level to spoof up to. Corresponds to what is expected for the device in [defaultDeviceName].
      */
-    val defaultFeatures = getFeaturesUpTo("Pixel 2025")
+    val defaultFeatures = getFeaturesUpTo("Pixel 2026 mid-year")
 
 }

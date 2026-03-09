@@ -18,7 +18,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 
 
 /**
@@ -35,16 +38,26 @@ class Utils {
      * but it kept throwing error that XposedHelpers not found. No idea why.
      */
     fun forceStopPackage(packageName: String, context: Context){
-        try {
-            Toast.makeText(context, R.string.killing_please_wait, Toast.LENGTH_SHORT).show()
-            Runtime.getRuntime().exec("su").apply {
-                BufferedWriter(OutputStreamWriter(this.outputStream)).run {
-                    this.write("am force-stop $packageName\n")
-                    this.write("exit\n")
-                    this.flush()
-                }
+        // Helper to run root command securely
+        fun runRootCommand(command: String): Boolean {
+            return try {
+                val process = ProcessBuilder("su", "-c", command)
+                    .redirectErrorStream(true)
+                    .start()
+                process.waitFor() == 0
+            } catch (e: Exception) {
+                false
             }
-        } catch (e: Exception){
+        }
+
+        Toast.makeText(context, R.string.killing_please_wait, Toast.LENGTH_SHORT).show()
+        
+        // Execute in background to avoid Main Thread Network/IO strict mode violations
+        // simpler approach here since it's a short command, but ideally should be coroutine.
+        // For now, ensuring no crash allows fallback.
+        val success = runRootCommand("am force-stop $packageName")
+        
+        if (!success) {
             Toast.makeText(context, R.string.failed_to_stop_package, Toast.LENGTH_SHORT).show()
             val intent = Intent().apply {
                 action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
@@ -52,13 +65,6 @@ class Utils {
             }
             context.startActivity(intent)
         }
-
-        /*
-        * This could should have theoretically worked:
-        *
-        * val activityManager: ActivityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
-        * XposedHelpers.callMethod(activityManager, "forceStopPackage", packageName)
-        */
     }
 
     /**
@@ -194,8 +200,38 @@ class Utils {
             }
 
             apply()
+    }
+    }
+
+    /**
+     * Fetch device config from GitHub and cache it.
+     */
+    fun fetchDeviceConfig(context: Context) {
+        val configUrl = "https://raw.githubusercontent.com/BaltiApps/Pixelify-Google-Photos/main/device_config.json"
+        val cacheFile = File(context.filesDir, "device_config.json")
+        
+        // Load cached config first if exists
+        if (cacheFile.exists()) {
+            DeviceProps.loadRemoteConfig(cacheFile.readText())
         }
 
+        // Fetch new config in background (should be called from coroutine)
+        try {
+            val url = URL(configUrl)
+            val connection = url.openConnection() as HttpURLConnection
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            
+            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
+                val jsonString = connection.inputStream.bufferedReader().use { it.readText() }
+                // Validate by parsing
+                DeviceProps.loadRemoteConfig(jsonString)
+                // Save to cache
+                cacheFile.writeText(jsonString)
+            }
+        } catch (e: Exception) {
+            // Ignore network errors, keep using cache or defaults
+        }
     }
 
 }

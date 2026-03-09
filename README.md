@@ -1,19 +1,28 @@
 # Pixelify-Google-Photos
 
-LSPosed / EdXposed module to add Google Pixel features on Google Photos for any device.
+LSPosed / EdXposed module to spoof Google Pixel device properties and features for the Google Photos application (`com.google.android.apps.photos`).
 
-## Supported Devices
+## Features
 
-- Pixel XL through Pixel 10 Pro Fold
-- Android 7.1.2 (Nougat) through Android 16 (Baklava)
+- **Jetpack Compose UI:** A modern, Material 3 based interface for easy configuration.
+- **Device Spoofing:** Mimic any Pixel device from Pixel 1 through Pixel 10a.
+- **Android 16 (Baklava) Support:** Updated for the latest Android version (SDK 36).
+- **Granular Feature Control:** Selectively enable Pixel-exclusive features like unlimited backup, Magic Eraser, and more.
+- **Remote Configuration:** Dynamically updates device profiles without app updates.
+
+## Supported Devices & Versions
+
+- **Devices:** Pixel XL through Pixel 10a
+- **Android Versions:** Android 7.1.2 (Nougat) through Android 16 (Baklava)
 
 ## Installation
 
-1. Install Magisk, [LSPosed](https://github.com/LSPosed/LSPosed) or [EdXposed](https://github.com/ElderDrivers/EdXposed)
-2. Install the APK from the [Releases](https://github.com/BaltiApps/Pixelify-Google-Photos/releases) page
-3. Open LSPosed/EdXposed and enable the module (Google Photos is auto-selected on LSPosed)
-4. Reboot your device
-5. Clear Google Photos app data if features don't appear
+1. Ensure your device is rooted with Magisk or KernelSU.
+2. Install [LSPosed](https://github.com/LSPosed/LSPosed) or [EdXposed](https://github.com/ElderDrivers/EdXposed).
+3. Install the Pixelify-Google-Photos APK.
+4. Enable the module in your Xposed manager and ensure "Google Photos" is in the scope.
+5. Reboot your device (or force stop Google Photos).
+6. Clear Google Photos app data if features don't appear immediately.
 
 ## Links
 
