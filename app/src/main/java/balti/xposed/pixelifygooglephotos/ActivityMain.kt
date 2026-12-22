@@ -31,7 +31,7 @@ class ActivityMain : ComponentActivity() {
     private val childActivityLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == Activity.RESULT_OK) {
-                // showRebootSnack logic is now in ViewModel
+                viewModel.notifySettingsChanged()
             }
         }
 
@@ -66,7 +66,15 @@ class ActivityMain : ComponentActivity() {
                         }.show()
                     },
                     onForceStopPhotos = {
-                        utils.forceStopPackage(Constants.PACKAGE_NAME_GOOGLE_PHOTOS, this)
+                        Toast.makeText(this, R.string.killing_please_wait, Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val success = withContext(Dispatchers.IO) {
+                                utils.runForceStopCommand(Constants.PACKAGE_NAME_GOOGLE_PHOTOS)
+                            }
+                            if (!success) {
+                                utils.openAppDetailsSettings(Constants.PACKAGE_NAME_GOOGLE_PHOTOS, this@ActivityMain)
+                            }
+                        }
                     },
                     onOpenPhotos = {
                         utils.openApplication(Constants.PACKAGE_NAME_GOOGLE_PHOTOS, this)
@@ -129,19 +137,26 @@ class ActivityMain : ComponentActivity() {
     }
 
     private val configCreateLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            try {
-                if (it.resultCode == Activity.RESULT_OK) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        utils.writeConfigFile(this@ActivityMain, it.data!!.data!!, viewModel.getSharedPrefs())
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val uri = result.data?.data ?: return@registerForActivityResult
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        utils.writeConfigFile(this@ActivityMain, uri, viewModel.getSharedPrefs())
                         withContext(Dispatchers.Main) {
                             Toast.makeText(this@ActivityMain, R.string.export_complete, Toast.LENGTH_SHORT).show()
                         }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                this@ActivityMain,
+                                "${getString(R.string.share_error)}: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(this, "${getString(R.string.share_error)}: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -154,20 +169,27 @@ class ActivityMain : ComponentActivity() {
     }
 
     private val configOpenLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            try {
-                if (it.resultCode == Activity.RESULT_OK) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        utils.readConfigFile(this@ActivityMain, it.data!!.data!!, viewModel.getSharedPrefs())
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val uri = result.data?.data ?: return@registerForActivityResult
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        utils.readConfigFile(this@ActivityMain, uri, viewModel.getSharedPrefs())
                         withContext(Dispatchers.Main) {
                             Toast.makeText(this@ActivityMain, R.string.import_complete, Toast.LENGTH_SHORT).show()
                             restartActivity()
                         }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                this@ActivityMain,
+                                "${getString(R.string.read_error)}: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(this, "${getString(R.string.read_error)}: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
 }

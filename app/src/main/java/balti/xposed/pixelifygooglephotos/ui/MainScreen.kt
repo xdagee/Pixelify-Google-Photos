@@ -17,7 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import balti.xposed.pixelifygooglephotos.DeviceProps
+import balti.xposed.pixelifygooglephotos.Constants
 import balti.xposed.pixelifygooglephotos.R
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,6 +36,7 @@ fun MainScreen(
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var showChangelogDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.showRebootSnack) {
         if (uiState.showRebootSnack) {
@@ -45,6 +46,19 @@ fun MainScreen(
             )
             viewModel.consumeRebootSnack()
         }
+    }
+
+    if (showChangelogDialog) {
+        AlertDialog(
+            onDismissRequest = { showChangelogDialog = false },
+            title = { Text(stringResource(R.string.version_head)) },
+            text = { Text(stringResource(R.string.version_desc)) },
+            confirmButton = {
+                TextButton(onClick = { showChangelogDialog = false }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            }
+        )
     }
 
     if (!uiState.isModuleEnabled) {
@@ -65,8 +79,8 @@ fun MainScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    IconButton(onClick = { /* Show changelog - can be a dialog */ }) {
-                        Icon(Icons.Default.Info, contentDescription = "Changelog")
+                    IconButton(onClick = { showChangelogDialog = true }) {
+                        Icon(Icons.Default.Info, contentDescription = stringResource(R.string.changelog))
                     }
                 }
             )
@@ -134,11 +148,11 @@ fun MainScreen(
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false }
                             ) {
-                                DeviceProps.allDevices.forEach { device ->
+                                uiState.availableDevices.forEach { deviceName ->
                                     DropdownMenuItem(
-                                        text = { Text(device.deviceName) },
+                                        text = { Text(deviceName) },
                                         onClick = {
-                                            viewModel.updateDeviceToSpoof(device.deviceName)
+                                            viewModel.updateDeviceToSpoof(deviceName)
                                             expanded = false
                                         }
                                     )
@@ -238,7 +252,7 @@ fun MainScreen(
                 textDecoration = TextDecoration.Underline,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .clickable { onOpenWebLink("https://t.me/pixelifyGooglePhotos") }
+                    .clickable { onOpenWebLink(Constants.TELEGRAM_GROUP) }
                     .padding(8.dp)
             )
 

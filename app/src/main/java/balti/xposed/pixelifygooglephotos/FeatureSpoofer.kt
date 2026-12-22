@@ -1,5 +1,6 @@
 package balti.xposed.pixelifygooglephotos
 
+import android.content.pm.FeatureInfo
 import android.util.Log
 import balti.xposed.pixelifygooglephotos.Constants.PACKAGE_NAME_GOOGLE_PHOTOS
 import balti.xposed.pixelifygooglephotos.Constants.PREF_ENABLE_VERBOSE_LOGS
@@ -9,6 +10,7 @@ import balti.xposed.pixelifygooglephotos.Constants.PREF_STRICTLY_CHECK_GOOGLE_PH
 import balti.xposed.pixelifygooglephotos.Constants.SHARED_PREF_FILE_NAME
 import de.robv.android.xposed.*
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import java.util.concurrent.atomic.AtomicBoolean
 
 class FeatureSpoofer: IXposedHookLoadPackage {
 
@@ -26,6 +28,7 @@ class FeatureSpoofer: IXposedHookLoadPackage {
      * https://developer.android.com/reference/android/content/pm/PackageManager#hasSystemFeature(java.lang.String,%20int)
      */
     private val METHOD_HAS_SYSTEM_FEATURE = "hasSystemFeature"
+    private val METHOD_GET_SYSTEM_AVAILABLE_FEATURES = "getSystemAvailableFeatures"
 
     /**
      * Simple message to log messages in lsposed log as well as android log.
@@ -44,72 +47,104 @@ class FeatureSpoofer: IXposedHookLoadPackage {
         }
     }
 
-    private val verboseLog: Boolean by lazy {
-        pref.getBoolean(PREF_ENABLE_VERBOSE_LOGS, false)
-    }
+    @Volatile
+    private var verboseLog: Boolean = false
 
-    /**
-     * This is the final list of features to spoof.
-     * Gets the specific set of features to be enabled selected by the user.
-     * Default case: uses all features from "Pixel 2016" to "Pixel 2020".
-     */
-    private val finalFeaturesToSpoof: List<String> by lazy {
+    @Volatile
+    private var overrideCustomROMLevels: Boolean = true
 
-        val defaultFeatures = DeviceProps.defaultFeatures
-        val defaultFeatureLevelsName = defaultFeatures.map { it.displayName }.toSet()
+    @Volatile
+    private var finalFeaturesToSpoof: Set<String> = emptySet()
 
-        val featureFlags = pref.getStringSet(PREF_SPOOF_FEATURES_LIST, defaultFeatureLevelsName)?.let { set ->
+    @Volatile
+    private var featuresNotToSpoof: Set<String> = emptySet()
 
-            val eligibleFeatures: List<DeviceProps.Features> =
+    private val hooksInstalled = AtomicBoolean(false)
 
-                when {
-                    set.isEmpty() -> {
-                        log("Feature flags init: EMPTY SET")
-                        listOf()
-                    }
-                    set == defaultFeatureLevelsName -> {
-                        log("Feature flags init: DEFAULT SET")
-                        defaultFeatures
-                    }
-                    else -> DeviceProps.allFeatures.filter { set.contains(it.displayName) }
-                }
+    internal companion object {
+        internal fun resolveFeatureSets(
+            selectedDisplayNames: Set<String>?,
+            overrideRomLevels: Boolean
+        ): Pair<Set<String>, Set<String>> {
+            val defaultFeatures = DeviceProps.defaultFeatures
+            val defaultFeatureLevelsName = defaultFeatures.map { it.displayName }.toSet()
 
-            val allFeatureFlags = ArrayList<String>(0)
-
-            eligibleFeatures.forEach {
-                allFeatureFlags.addAll(it.featureFlags)
+            val effectiveSet = selectedDisplayNames ?: defaultFeatureLevelsName
+            val eligibleFeatures: List<DeviceProps.Features> = when {
+                effectiveSet.isEmpty() -> emptyList()
+                effectiveSet == defaultFeatureLevelsName -> defaultFeatures
+                else -> DeviceProps.allFeatures.filter { effectiveSet.contains(it.displayName) }
             }
 
-            allFeatureFlags
-        }?: listOf()
+            val spoofTrue = LinkedHashSet<String>()
+            eligibleFeatures.forEach { spoofTrue.addAll(it.featureFlags) }
 
-        featureFlags.apply {
-            log("Pass TRUE for feature flags: $featureFlags")
+            val spoofFalse = if (overrideRomLevels) {
+                val allFlags = LinkedHashSet<String>()
+                DeviceProps.allFeatures.forEach { allFlags.addAll(it.featureFlags) }
+                allFlags.filterTo(LinkedHashSet()) { it !in spoofTrue }
+            } else {
+                emptySet()
+            }
+
+            return Pair(spoofTrue, spoofFalse)
+        }
+
+        internal fun evaluateFeatureCheck(
+            featureName: String?,
+            spoofTrue: Set<String>,
+            spoofFalse: Set<String>,
+            overrideRomLevels: Boolean
+        ): Boolean? {
+            if (featureName == null) return null
+            if (featureName in spoofTrue) return true
+            if (overrideRomLevels && featureName in spoofFalse) return false
+            return null
+        }
+
+        internal fun mergeAvailableFeatureNames(
+            existingNames: List<String>,
+            spoofTrue: Set<String>,
+            spoofFalse: Set<String>,
+            overrideRomLevels: Boolean
+        ): List<String> {
+            val result = ArrayList<String>(existingNames.size + spoofTrue.size)
+            val seen = HashSet<String>(existingNames.size + spoofTrue.size)
+
+            for (name in existingNames) {
+                if (overrideRomLevels && name in spoofFalse) continue
+                if (seen.add(name)) {
+                    result.add(name)
+                }
+            }
+            for (flag in spoofTrue) {
+                if (seen.add(flag)) {
+                    result.add(flag)
+                }
+            }
+            return result
         }
     }
 
-    /**
-     * Preference to override upper feature levels from custom ROMs
-     */
-    private val overrideCustomROMLevels by lazy {
-        pref.getBoolean(PREF_OVERRIDE_ROM_FEATURE_LEVELS, true)
-    }
-
-    /**
-     * List of feature flags which are not present in [finalFeaturesToSpoof].
-     * If any feature is in this list, spoof it as not present.
-     * Only if preference [PREF_OVERRIDE_ROM_FEATURE_LEVELS] are enabled.
-     */
-    private val featuresNotToSpoof: List<String> by lazy {
-
-        val allFeatureFlags = ArrayList<String>(0)
-
-        DeviceProps.allFeatures.map { it.featureFlags }.forEach {
-            allFeatureFlags.addAll(it)
+    private fun refreshConfig() {
+        try {
+            pref.reload()
+        } catch (t: Throwable) {
+            log("Failed to reload preferences: ${t.message}")
         }
+        verboseLog = pref.getBoolean(PREF_ENABLE_VERBOSE_LOGS, false)
+        overrideCustomROMLevels = pref.getBoolean(PREF_OVERRIDE_ROM_FEATURE_LEVELS, true)
 
-        allFeatureFlags.filter { it !in finalFeaturesToSpoof }.apply {
-            log("Pass FALSE for feature flags: $this")
+        val defaultFeatureLevelsName = DeviceProps.defaultFeatures.map { it.displayName }.toSet()
+        val selected = pref.getStringSet(PREF_SPOOF_FEATURES_LIST, defaultFeatureLevelsName)
+        val (spoofTrue, spoofFalse) = resolveFeatureSets(selected, overrideCustomROMLevels)
+
+        finalFeaturesToSpoof = spoofTrue
+        featuresNotToSpoof = spoofFalse
+
+        log("Pass TRUE for feature flags: $spoofTrue")
+        if (overrideCustomROMLevels) {
+            log("Pass FALSE for feature flags: $spoofFalse")
         }
     }
 
@@ -120,31 +155,36 @@ class FeatureSpoofer: IXposedHookLoadPackage {
      * then set result as `false`.
      * Else don't set anything.
      */
-    private fun spoofFeatureEnquiryResultIfNeeded(param: XC_MethodHook.MethodHookParam?){
-        val arguments = param?.args?.toList()
+    private fun spoofFeatureEnquiryResultIfNeeded(param: XC_MethodHook.MethodHookParam?) {
+        val featureName = param?.args?.firstOrNull() as? String
+        val decision = evaluateFeatureCheck(
+            featureName = featureName,
+            spoofTrue = finalFeaturesToSpoof,
+            spoofFalse = featuresNotToSpoof,
+            overrideRomLevels = overrideCustomROMLevels
+        )
 
-        var passFeatureTrue = false
-        var passFeatureFalse = false
-
-        arguments?.forEach {
-            if (it.toString() in finalFeaturesToSpoof) passFeatureTrue = true
-            else if (overrideCustomROMLevels){
-                if (it.toString() in featuresNotToSpoof) passFeatureFalse = true
+        when (decision) {
+            true -> {
+                param?.setResult(true)
+                if (verboseLog) log("TRUE - feature: $featureName")
             }
-        }
-
-        if (passFeatureTrue) param?.setResult(true).apply {
-            if (verboseLog) log("TRUE - feature args: $arguments")
-        }
-        else if (passFeatureFalse) param?.setResult(false).apply {
-            if (verboseLog) log("FALSE - feature args: $arguments")
-        }
-        else {
-            if (verboseLog) log("NO_CHANGE - feature args: $arguments")
+            false -> {
+                param?.setResult(false)
+                if (verboseLog) log("FALSE - feature: $featureName")
+            }
+            null -> {
+                if (verboseLog) log("NO_CHANGE - feature: $featureName")
+            }
         }
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam?) {
+        try {
+            pref.reload()
+        } catch (t: Throwable) {
+            log("Failed to reload preferences: ${t.message}")
+        }
 
         /**
          * If user selects to never use this on any other app other than Google photos,
@@ -153,41 +193,111 @@ class FeatureSpoofer: IXposedHookLoadPackage {
         if (pref.getBoolean(PREF_STRICTLY_CHECK_GOOGLE_PHOTOS, true) &&
             lpparam?.packageName != PACKAGE_NAME_GOOGLE_PHOTOS) return
 
+        refreshConfig()
         log("Loaded FeatureSpoofer for ${lpparam?.packageName}")
+
+        if (!hooksInstalled.compareAndSet(false, true)) {
+            return
+        }
+
+        var hookedAny = false
 
         /**
          * Hook hasSystemFeature(String).
          */
-        XposedHelpers.findAndHookMethod(
-            CLASS_APPLICATION_MANAGER,
-            lpparam?.classLoader,
-            METHOD_HAS_SYSTEM_FEATURE, String::class.java,
-            object: XC_MethodHook() {
+        try {
+            XposedHelpers.findAndHookMethod(
+                CLASS_APPLICATION_MANAGER,
+                lpparam?.classLoader,
+                METHOD_HAS_SYSTEM_FEATURE, String::class.java,
+                object : XC_MethodHook() {
 
-                override fun beforeHookedMethod(param: MethodHookParam?) {
-                    super.beforeHookedMethod(param)
-                    spoofFeatureEnquiryResultIfNeeded(param)
+                    override fun beforeHookedMethod(param: MethodHookParam?) {
+                        super.beforeHookedMethod(param)
+                        spoofFeatureEnquiryResultIfNeeded(param)
+                    }
+
                 }
-
-            }
-        )
+            )
+            hookedAny = true
+        } catch (t: Throwable) {
+            log("Failed to hook hasSystemFeature(String): ${t.message}")
+        }
 
         /**
          * Hook hasSystemFeature(String, int).
          */
-        XposedHelpers.findAndHookMethod(
-            CLASS_APPLICATION_MANAGER,
-            lpparam?.classLoader,
-            METHOD_HAS_SYSTEM_FEATURE, String::class.java, Int::class.java,
-            object: XC_MethodHook() {
+        try {
+            XposedHelpers.findAndHookMethod(
+                CLASS_APPLICATION_MANAGER,
+                lpparam?.classLoader,
+                METHOD_HAS_SYSTEM_FEATURE, String::class.java, Int::class.java,
+                object : XC_MethodHook() {
 
-                override fun beforeHookedMethod(param: MethodHookParam?) {
-                    super.beforeHookedMethod(param)
-                    spoofFeatureEnquiryResultIfNeeded(param)
+                    override fun beforeHookedMethod(param: MethodHookParam?) {
+                        super.beforeHookedMethod(param)
+                        spoofFeatureEnquiryResultIfNeeded(param)
+                    }
+
                 }
+            )
+            hookedAny = true
+        } catch (t: Throwable) {
+            log("Failed to hook hasSystemFeature(String, int): ${t.message}")
+        }
 
-            }
-        )
+        /**
+         * Hook getSystemAvailableFeatures() so enumeration matches hasSystemFeature().
+         */
+        try {
+            XposedHelpers.findAndHookMethod(
+                CLASS_APPLICATION_MANAGER,
+                lpparam?.classLoader,
+                METHOD_GET_SYSTEM_AVAILABLE_FEATURES,
+                object : XC_MethodHook() {
+
+                    @Suppress("UNCHECKED_CAST")
+                    override fun afterHookedMethod(param: MethodHookParam?) {
+                        val existing = param?.result as? Array<FeatureInfo> ?: return
+                        val spoofTrue = finalFeaturesToSpoof
+                        val spoofFalse = featuresNotToSpoof
+                        val overrideRom = overrideCustomROMLevels
+
+                        val merged = ArrayList<FeatureInfo>(existing.size + spoofTrue.size)
+                        val seenNames = HashSet<String>(existing.size + spoofTrue.size)
+
+                        for (info in existing) {
+                            val name = info.name
+                            if (name != null && overrideRom && name in spoofFalse) {
+                                continue
+                            }
+                            if (name == null || seenNames.add(name)) {
+                                merged.add(info)
+                            }
+                        }
+
+                        for (flag in spoofTrue) {
+                            if (seenNames.add(flag)) {
+                                merged.add(FeatureInfo().apply { name = flag })
+                            }
+                        }
+
+                        param.result = merged.toTypedArray()
+                        if (verboseLog) {
+                            log("getSystemAvailableFeatures: returned ${merged.size} features")
+                        }
+                    }
+
+                }
+            )
+            hookedAny = true
+        } catch (t: Throwable) {
+            log("Failed to hook getSystemAvailableFeatures(): ${t.message}")
+        }
+
+        if (!hookedAny) {
+            hooksInstalled.set(false)
+        }
 
     }
 }

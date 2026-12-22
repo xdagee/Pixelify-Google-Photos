@@ -587,48 +587,51 @@ object DeviceProps {
             "Pixel 2025",
             getAndroidVersionFromLabel("Baklava 16.0"),
         ),
-
-        // ========== Pixel 10a (2026 mid-year) ==========
-        DeviceEntries(
-            "Pixel 10a", hashMapOf(
-                Pair("BRAND", "google"),
-                Pair("MANUFACTURER", "Google"),
-                Pair("DEVICE", "rango_a"),
-                Pair("PRODUCT", "rango_a"),
-                Pair("MODEL", "Pixel 10a"),
-                Pair("FINGERPRINT", "google/rango_a/rango_a:16/BP4A.260105.004/14587043:user/release-keys"),
-            ),
-            "Pixel 2026 mid-year",
-            getAndroidVersionFromLabel("Baklava 16.0"),
-        ),
     )
 
+    @Volatile
     private var remoteDevices = listOf<DeviceEntries>()
 
+    private val defaultDeviceNames: Set<String> = defaultDevices.map { it.deviceName }.toSet()
+
     /**
-     * Combined list of default and remote devices.
+     * Legacy device name aliases for non-destructive migration of removed/unverified entries.
+     */
+    private val legacyDeviceAliases = mapOf(
+        "Pixel 10a" to "Pixel 10"
+    )
+
+    /**
+     * Combined list of default and remote devices, avoiding duplicate device names.
      */
     val allDevices: List<DeviceEntries>
-        get() = defaultDevices + remoteDevices
+        get() = defaultDevices + remoteDevices.filter { it.deviceName !in defaultDeviceNames }
 
     /**
      * Parse and load remote configuration from JSON string.
+     * Returns true if parsing succeeded, false otherwise.
      */
-    fun loadRemoteConfig(jsonString: String) {
-        try {
+    fun loadRemoteConfig(jsonString: String): Boolean {
+        return try {
             val jsonArray = JSONArray(jsonString)
             val newDevices = ArrayList<DeviceEntries>()
+            val seenNames = HashSet<String>(defaultDeviceNames)
 
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
-                val deviceName = obj.getString("deviceName")
+                val deviceName = obj.getString("deviceName").trim()
+                if (deviceName.isBlank() || !seenNames.add(deviceName)) continue
                 val props = HashMap<String, String>()
                 val propsJson = obj.getJSONObject("props")
                 propsJson.keys().forEach { key ->
-                    props.put(key, propsJson.getString(key))
+                    val value = propsJson.optString(key, "")
+                    if (key.isNotBlank() && value.isNotBlank()) {
+                        props[key] = value
+                    }
                 }
-                val featureLevelName = obj.getString("featureLevelName")
-                
+                val featureLevelName = obj.getString("featureLevelName").trim()
+                if (featureLevelName.isBlank()) continue
+
                 val androidVersionJson = obj.optJSONObject("androidVersion")
                 val androidVersion = if (androidVersionJson != null) {
                     AndroidVersion(
@@ -641,15 +644,30 @@ object DeviceProps {
                 newDevices.add(DeviceEntries(deviceName, props, featureLevelName, androidVersion))
             }
             remoteDevices = newDevices
+            true
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
+    }
+
+    /**
+     * Resolve a legacy device name to a supported profile if needed.
+     */
+    fun resolveDeviceName(deviceName: String?): String? {
+        if (deviceName == null) return null
+        val devices = allDevices
+        if (devices.any { it.deviceName == deviceName }) return deviceName
+        return legacyDeviceAliases[deviceName] ?: deviceName
     }
 
     /**
      * Get instance of [DeviceEntries] from a supplied [deviceName].
      */
-    fun getDeviceProps(deviceName: String?) = allDevices.find { it.deviceName == deviceName }
+    fun getDeviceProps(deviceName: String?): DeviceEntries? {
+        val resolvedName = resolveDeviceName(deviceName) ?: return null
+        return allDevices.find { it.deviceName == resolvedName }
+    }
 
     /**
      * Call [getFeaturesUpTo] using a device name rather than feature level.
@@ -663,12 +681,13 @@ object DeviceProps {
 
     /**
      * Default name of device to spoof.
+     * Pixel 5 is the last Pixel supporting unlimited Storage Saver backup in Google Photos.
      */
-    val defaultDeviceName = "Pixel 10a"
+    val defaultDeviceName = "Pixel 5"
 
     /**
      * Default feature level to spoof up to. Corresponds to what is expected for the device in [defaultDeviceName].
      */
-    val defaultFeatures = getFeaturesUpTo("Pixel 2026 mid-year")
+    val defaultFeatures = getFeaturesUpTo("Pixel 2020")
 
 }

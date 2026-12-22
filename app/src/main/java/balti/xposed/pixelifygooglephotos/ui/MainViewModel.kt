@@ -17,11 +17,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
 import java.net.URL
 
 data class MainUiState(
     val deviceToSpoof: String = DeviceProps.defaultDeviceName,
+    val availableDevices: List<String> = DeviceProps.allDevices.map { it.deviceName },
     val overrideRomFeatureLevels: Boolean = true,
     val strictlyCheckGooglePhotos: Boolean = true,
     val showRebootSnack: Boolean = false,
@@ -51,14 +52,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadSettings() {
+        val rawDevice = pref?.getString(Constants.PREF_DEVICE_TO_SPOOF, DeviceProps.defaultDeviceName)
+            ?: DeviceProps.defaultDeviceName
+        val resolvedDevice = DeviceProps.resolveDeviceName(rawDevice) ?: DeviceProps.defaultDeviceName
         _uiState.update { state ->
             state.copy(
-                deviceToSpoof = pref?.getString(Constants.PREF_DEVICE_TO_SPOOF, DeviceProps.defaultDeviceName) ?: DeviceProps.defaultDeviceName,
+                deviceToSpoof = resolvedDevice,
+                availableDevices = DeviceProps.allDevices.map { it.deviceName },
                 overrideRomFeatureLevels = pref?.getBoolean(Constants.PREF_OVERRIDE_ROM_FEATURE_LEVELS, true) ?: true,
                 strictlyCheckGooglePhotos = pref?.getBoolean(Constants.PREF_STRICTLY_CHECK_GOOGLE_PHOTOS, true) ?: true,
                 isModuleEnabled = pref != null
             )
         }
+    }
+
+    fun notifySettingsChanged() {
+        loadSettings()
+        _uiState.update { it.copy(showRebootSnack = true) }
     }
 
     fun updateDeviceToSpoof(deviceName: String) {
@@ -116,26 +126,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun checkForUpdates() {
         viewModelScope.launch {
             val foundUrl = withContext(Dispatchers.IO) {
-                utils.fetchDeviceConfig(getApplication())
+                utils.fetchDeviceConfig(getApplication(), pref)
                 isUpdateAvailable()
             }
-            _uiState.update { it.copy(updateUrl = foundUrl) }
+            _uiState.update {
+                it.copy(
+                    updateUrl = foundUrl,
+                    availableDevices = DeviceProps.allDevices.map { device -> device.deviceName }
+                )
+            }
         }
     }
 
     private fun isUpdateAvailable(): String? {
         fun getUpdateStatus(url: String): Boolean {
-            var jsonString = ""
-            val baos = ByteArrayOutputStream()
-            try {
-                URL(url).openStream().use { input ->
-                    baos.use { output ->
-                        input.copyTo(output)
-                    }
-                    jsonString = baos.toString()
+            var connection: HttpURLConnection? = null
+            val jsonString = try {
+                connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
                 }
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    return false
+                }
+                connection.inputStream.bufferedReader().use { it.readText() }
             } catch (_: Exception) {
                 return false
+            } finally {
+                connection?.disconnect()
             }
 
             return if (jsonString.isNotBlank()) {

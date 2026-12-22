@@ -10,6 +10,7 @@ import balti.xposed.pixelifygooglephotos.Constants.PREF_DEVICE_TO_SPOOF
 import balti.xposed.pixelifygooglephotos.Constants.PREF_ENABLE_VERBOSE_LOGS
 import balti.xposed.pixelifygooglephotos.Constants.PREF_LAST_VERSION
 import balti.xposed.pixelifygooglephotos.Constants.PREF_OVERRIDE_ROM_FEATURE_LEVELS
+import balti.xposed.pixelifygooglephotos.Constants.PREF_REMOTE_DEVICE_CONFIG
 import balti.xposed.pixelifygooglephotos.Constants.PREF_SPOOF_ANDROID_VERSION_FOLLOW_DEVICE
 import balti.xposed.pixelifygooglephotos.Constants.PREF_SPOOF_ANDROID_VERSION_MANUAL
 import balti.xposed.pixelifygooglephotos.Constants.PREF_SPOOF_FEATURES_LIST
@@ -19,6 +20,7 @@ import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -29,41 +31,46 @@ import java.net.URL
  */
 class Utils {
 
+    companion object {
+        private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
+    }
+
+    /**
+     * Run root force-stop command. Safe to call from a background thread (Dispatchers.IO).
+     */
+    fun runForceStopCommand(packageName: String): Boolean {
+        if (!PACKAGE_NAME_REGEX.matches(packageName)) return false
+        return try {
+            val process = ProcessBuilder("su", "-c", "am force-stop $packageName")
+                .redirectErrorStream(true)
+                .start()
+            process.waitFor() == 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Open app settings fallback when root force-stop fails.
+     */
+    fun openAppDetailsSettings(packageName: String, context: Context) {
+        Toast.makeText(context, R.string.failed_to_stop_package, Toast.LENGTH_SHORT).show()
+        val intent = Intent().apply {
+            action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+            data = Uri.fromParts("package", packageName, null)
+        }
+        context.startActivity(intent)
+    }
+
     /**
      * Used to force close an app.
-     *
-     * Uses root to stop an application.
-     *
-     * Tried my level best to use xposed API to force stop the application,
-     * but it kept throwing error that XposedHelpers not found. No idea why.
+     * Prefer calling [runForceStopCommand] on a background thread from UI callers.
      */
-    fun forceStopPackage(packageName: String, context: Context){
-        // Helper to run root command securely
-        fun runRootCommand(command: String): Boolean {
-            return try {
-                val process = ProcessBuilder("su", "-c", command)
-                    .redirectErrorStream(true)
-                    .start()
-                process.waitFor() == 0
-            } catch (e: Exception) {
-                false
-            }
-        }
-
+    fun forceStopPackage(packageName: String, context: Context) {
         Toast.makeText(context, R.string.killing_please_wait, Toast.LENGTH_SHORT).show()
-        
-        // Execute in background to avoid Main Thread Network/IO strict mode violations
-        // simpler approach here since it's a short command, but ideally should be coroutine.
-        // For now, ensuring no crash allows fallback.
-        val success = runRootCommand("am force-stop $packageName")
-        
+        val success = runForceStopCommand(packageName)
         if (!success) {
-            Toast.makeText(context, R.string.failed_to_stop_package, Toast.LENGTH_SHORT).show()
-            val intent = Intent().apply {
-                action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-                data = Uri.fromParts("package", packageName, null)
-            }
-            context.startActivity(intent)
+            openAppDetailsSettings(packageName, context)
         }
     }
 
@@ -92,30 +99,91 @@ class Utils {
      * as well as an external location opened using [Intent.ACTION_CREATE_DOCUMENT].
      * @param pref SharedPreference instance.
      */
-    fun writeConfigFile(context: Context, uri: Uri, pref: SharedPreferences?) {
-
-        // List of keys from shared preference which need not be copied to file.
-        // Or copied later like PREF_SPOOF_FEATURES_LIST.
-        val fieldsNotToCopy = listOf(PREF_LAST_VERSION, PREF_SPOOF_FEATURES_LIST)
-
-        val outputStream = context.contentResolver.openOutputStream(uri)
-        val writer = BufferedWriter(OutputStreamWriter(outputStream))
+    fun buildConfigJson(pref: SharedPreferences?): String {
+        val fieldsNotToCopy = setOf(
+            PREF_LAST_VERSION,
+            PREF_SPOOF_FEATURES_LIST,
+            PREF_REMOTE_DEVICE_CONFIG
+        )
 
         val jsonObject = JSONObject()
         pref?.all?.let { allPrefs ->
-            for (key in allPrefs.keys){
+            for (key in allPrefs.keys) {
                 if (key !in fieldsNotToCopy) jsonObject.put(key, allPrefs[key])
             }
         }
 
-        // Store PREF_SPOOF_FEATURES_LIST
         pref?.getStringSet(PREF_SPOOF_FEATURES_LIST, setOf())?.let {
             jsonObject.put(PREF_SPOOF_FEATURES_LIST, JSONArray(it.toTypedArray()))
         }
 
-        writer.run {
-            write(jsonObject.toString(4))
-            close()
+        return jsonObject.toString(4)
+    }
+
+    fun writeConfigFile(context: Context, uri: Uri, pref: SharedPreferences?) {
+        val outputStream = context.contentResolver.openOutputStream(uri)
+            ?: throw IOException("Unable to open output stream for $uri")
+
+        BufferedWriter(OutputStreamWriter(outputStream)).use { writer ->
+            writer.write(buildConfigJson(pref))
+        }
+    }
+
+    fun applyConfigJson(jsonString: String, pref: SharedPreferences?) {
+        val jsonObject = JSONObject(jsonString)
+
+        fun convertJsonArrayToList(jsonArray: JSONArray): List<String> {
+            val list = ArrayList<String>()
+            for (i in 0 until jsonArray.length()) {
+                list.add(jsonArray[i].toString())
+            }
+            return list
+        }
+
+        pref?.edit()?.apply {
+            PREF_SPOOF_FEATURES_LIST.let { key ->
+                jsonObject.optJSONArray(key)?.let {
+                    putStringSet(key, convertJsonArrayToList(it).toSet())
+                }
+            }
+
+            PREF_DEVICE_TO_SPOOF.let { key ->
+                if (jsonObject.has(key) && !jsonObject.isNull(key)) {
+                    val value = jsonObject.optString(key, "")
+                    if (value.isNotBlank()) {
+                        putString(key, value)
+                    }
+                }
+            }
+
+            PREF_STRICTLY_CHECK_GOOGLE_PHOTOS.let { key ->
+                putBoolean(key, jsonObject.optBoolean(key, true))
+            }
+
+            PREF_OVERRIDE_ROM_FEATURE_LEVELS.let { key ->
+                putBoolean(key, jsonObject.optBoolean(key, true))
+            }
+
+            /** Advanced options */
+
+            PREF_ENABLE_VERBOSE_LOGS.let { key ->
+                putBoolean(key, jsonObject.optBoolean(key, false))
+            }
+
+            PREF_SPOOF_ANDROID_VERSION_FOLLOW_DEVICE.let { key ->
+                putBoolean(key, jsonObject.optBoolean(key, false))
+            }
+
+            PREF_SPOOF_ANDROID_VERSION_MANUAL.let { key ->
+                val manualVersion = if (jsonObject.has(key) && !jsonObject.isNull(key)) {
+                    jsonObject.optString(key, "").takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                putString(key, manualVersion)
+            }
+
+            apply()
         }
     }
 
@@ -127,110 +195,53 @@ class Utils {
      * @param pref SharedPreference instance.
      */
     fun readConfigFile(context: Context, uri: Uri, pref: SharedPreferences?) {
-
-        var jsonObject = JSONObject()
-        val baos = ByteArrayOutputStream()
-
         val inputStream = context.contentResolver.openInputStream(uri)
-        inputStream?.use { input ->
-            baos.use { output ->
+            ?: throw IOException("Unable to open input stream for $uri")
+
+        val jsonString = inputStream.use { input ->
+            ByteArrayOutputStream().use { output ->
                 input.copyTo(output)
+                output.toString()
             }
-            jsonObject = JSONObject(baos.toString())
         }
-
-        /**
-         * In inbuilt function exists to convert JSONArray to List.
-         */
-        fun convertJsonArrayToList(jsonArray: JSONArray): List<String> {
-            val list = ArrayList<String>()
-            for (i in 0 until jsonArray.length()) {
-                list.add(jsonArray[i].toString())
-            }
-            return list
-        }
-
-        /**
-         * Check for field and store in shared prefs.
-         */
-        pref?.edit()?.apply {
-
-            PREF_SPOOF_FEATURES_LIST.let { key ->
-                jsonObject.optJSONArray(key)?.let {
-                    putStringSet(key, convertJsonArrayToList(it).toSet())
-                }
-            }
-
-            PREF_DEVICE_TO_SPOOF.let { key ->
-                jsonObject.optString(key)?.let {
-                    putString(key, it)
-                }
-            }
-
-            PREF_STRICTLY_CHECK_GOOGLE_PHOTOS.let { key ->
-                jsonObject.optBoolean(key, true).let {
-                    putBoolean(key, it)
-                }
-            }
-
-            PREF_OVERRIDE_ROM_FEATURE_LEVELS.let { key ->
-                jsonObject.optBoolean(key, true).let {
-                    putBoolean(key, it)
-                }
-            }
-
-            /** Advanced options */
-
-            PREF_ENABLE_VERBOSE_LOGS.let { key ->
-                jsonObject.optBoolean(key, true).let {
-                    putBoolean(key, it)
-                }
-            }
-
-            PREF_SPOOF_ANDROID_VERSION_FOLLOW_DEVICE.let { key ->
-                jsonObject.optBoolean(key, true).let {
-                    putBoolean(key, it)
-                }
-            }
-
-            PREF_SPOOF_ANDROID_VERSION_MANUAL.let { key ->
-                jsonObject.optString(key)?.let {
-                    putString(key, it)
-                }
-            }
-
-            apply()
-    }
+        applyConfigJson(jsonString, pref)
     }
 
     /**
-     * Fetch device config from GitHub and cache it.
+     * Fetch device config from GitHub, cache it locally, and persist to XSharedPreferences
+     * so hooked processes can resolve remotely defined devices.
      */
-    fun fetchDeviceConfig(context: Context) {
+    fun fetchDeviceConfig(context: Context, pref: SharedPreferences? = null) {
         val configUrl = "https://raw.githubusercontent.com/BaltiApps/Pixelify-Google-Photos/main/device_config.json"
         val cacheFile = File(context.filesDir, "device_config.json")
-        
+
         // Load cached config first if exists
-        if (cacheFile.exists()) {
-            DeviceProps.loadRemoteConfig(cacheFile.readText())
+        val cachedJson = pref?.getString(PREF_REMOTE_DEVICE_CONFIG, null)?.takeIf { it.isNotBlank() }
+            ?: if (cacheFile.exists()) cacheFile.readText() else null
+        if (cachedJson != null) {
+            DeviceProps.loadRemoteConfig(cachedJson)
         }
 
         // Fetch new config in background (should be called from coroutine)
+        var connection: HttpURLConnection? = null
         try {
             val url = URL(configUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+            }
+
             if (connection.responseCode == HttpURLConnection.HTTP_OK) {
                 val jsonString = connection.inputStream.bufferedReader().use { it.readText() }
-                // Validate by parsing
-                DeviceProps.loadRemoteConfig(jsonString)
-                // Save to cache
-                cacheFile.writeText(jsonString)
+                if (jsonString.length <= 262_144 && DeviceProps.loadRemoteConfig(jsonString)) {
+                    cacheFile.writeText(jsonString)
+                    pref?.edit()?.putString(PREF_REMOTE_DEVICE_CONFIG, jsonString)?.apply()
+                }
             }
         } catch (e: Exception) {
             // Ignore network errors, keep using cache or defaults
+        } finally {
+            connection?.disconnect()
         }
     }
 
